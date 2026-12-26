@@ -1,9 +1,11 @@
-# Evaluate a synthetic anomaly classification experiment
-# Install: pip install scikit-learn
-from sklearn.metrics import classification_report,confusion_matrix,recall_score
-y=[0]*35+[1]*9
-p=[0]*34+[1]+[0]*2+[1]*7
-print("Illustrative predictions, not a trained model result")
-print(confusion_matrix(y,p))
-print(classification_report(y,p,zero_division=0))
-assert abs(recall_score(y,p)-7/9)<1e-9
+"""Audit the saved MVTec test results. Run python lab.py from Day 19."""
+import numpy as np
+
+data = np.load('mvtec_model.npz', allow_pickle=False)
+groups = np.array([name.split('/')[1] for name in data['names']])
+assert len(set(data['names'])) == 83
+np.testing.assert_array_equal(groups != 'good', data['truth'])
+for category in np.unique(groups):
+    values = data['scores'][groups == category]
+    flagged = int((values > data['threshold']).sum())
+    print(category, 'range', values.min(), values.max(), 'flagged', flagged, 'of', len(values))
