@@ -1,29 +1,39 @@
-"""python practical.py PATH_TO_DAY18/features.npz. Install numpy scikit-learn."""
+"""python practical.py ../day18-capstone-build/mvtec_features.npz
+Install numpy scikit-learn. Scores are distances, not probabilities.
+"""
 import sys
 import numpy as np
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import f1_score, classification_report, confusion_matrix
+from sklearn.metrics import confusion_matrix, classification_report, roc_auc_score
 
-data = np.load(sys.argv[1],allow_pickle=False)
-best = None
-for strength in [.001,.01,.1,1,10]:
-    model = LogisticRegression(C=strength,max_iter=1500,class_weight='balanced')
-    model.fit(data['train'],data['train_y'])
-    prob = model.predict_proba(data['val'])[:,1]
-    for threshold in np.linspace(.05,.95,91):
-        score = f1_score(data['val_y'],prob>=threshold,zero_division=0)
-        rank = (score,-abs(threshold-.5))
-        if best is None or rank>best[0]:
-            best = rank,model,threshold
-rank,model,threshold = best
-print('Source',data['source'],'validation F1',rank[0],'C',model.C,'threshold',threshold)
-truth = data['test_y']
-prob = model.predict_proba(data['test'])[:,1]
-pred = prob>=threshold
-print(confusion_matrix(truth,pred))
-print(classification_report(truth,pred,target_names=['Good','Anomaly'],zero_division=0))
-weights = model.coef_[0]
-bias = model.intercept_[0]
-np.testing.assert_allclose(data['test']@weights+bias,model.decision_function(data['test']),atol=1e-6)
-np.savez_compressed('demo.npz',weights=weights,bias=bias,threshold=threshold,
-                    source=data['source'],truth=truth,prob=prob)
+
+def score(images, reference):
+    # Compare each grid cell to the same location across aligned good examples.
+    similarity = np.einsum('npc,rpc->npr', images, reference, optimize=True)
+    distances = 1 - similarity.max(axis=2) / 2
+    return np.partition(distances, -3, axis=1)[:, -3:].mean(axis=1)
+
+
+def main(path):
+    data = np.load(path, allow_pickle=False)
+    ref = data['reference']
+    assert len(ref) == 169 and len(data['calibration']) == 40
+    calibration = score(data['calibration'], ref)
+    threshold = np.quantile(calibration, .95, method='higher')
+    names = data['names']
+    groups = np.array([name.split('/')[1] for name in names])
+    truth = groups != 'good'
+    scores = score(data['test'], ref)
+    assert len(scores) == 83 and truth.sum() == 63 and np.isfinite(scores).all()
+    labels = scores > threshold
+    print('Threshold', threshold, 'ROC AUC', roc_auc_score(truth, scores))
+    print(confusion_matrix(truth, labels))
+    print(classification_report(truth, labels, target_names=['Good','Anomaly'], zero_division=0))
+    for group in np.unique(groups):
+        mask = groups == group
+        print(group, 'flagged', labels[mask].sum(), 'of', mask.sum())
+    np.savez('mvtec_model.npz', reference=ref, threshold=threshold, names=names,
+             scores=scores, truth=truth)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])
