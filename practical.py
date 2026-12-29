@@ -16,14 +16,23 @@ def score(images, reference):
 def main(path):
     data = np.load(path, allow_pickle=False)
     ref = data['reference']
-    assert len(ref) == 169 and len(data['calibration']) == 40
-    calibration = score(data['calibration'], ref)
+    calibration_set = data['calibration']
+    test = data['test']
+    for name, array, count in [('reference', ref, 169), ('calibration', calibration_set, 40),
+                               ('test', test, 83)]:
+        if (array.ndim != 3 or len(array) != count or array.shape[1:] != ref.shape[1:]
+                or array.shape[1] < 3 or not array.shape[2] or not np.isfinite(array).all()):
+            raise ValueError(f'Invalid {name} feature array')
+    calibration = score(calibration_set, ref)
+    if not np.isfinite(calibration).all():
+        raise ValueError('Nonfinite calibration scores')
     threshold = np.quantile(calibration, .95, method='higher')
     names = data['names']
     groups = np.array([name.split('/')[1] for name in names])
     truth = groups != 'good'
-    scores = score(data['test'], ref)
-    assert len(scores) == 83 and truth.sum() == 63 and np.isfinite(scores).all()
+    scores = score(test, ref)
+    if truth.shape != (83,) or truth.sum() != 63 or not np.isfinite(scores).all():
+        raise ValueError('Invalid test labels or scores')
     labels = scores > threshold
     print('Threshold', threshold, 'ROC AUC', roc_auc_score(truth, scores))
     print(confusion_matrix(truth, labels))
