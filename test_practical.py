@@ -5,6 +5,7 @@ from contextlib import chdir, redirect_stdout
 from io import StringIO
 from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -25,6 +26,20 @@ class EvaluationTests(unittest.TestCase):
         images = np.ones((2, 5, 2))
         images[1, :, :] = np.array([.5, 0, .75, .25, 1])[:, None]
         np.testing.assert_allclose(score(images, ref), [0, .75])
+
+    def test_invalid_features_stop_before_model_export(self):
+        with TemporaryDirectory() as folder, chdir(folder):
+            for key, bad in [('reference', np.ones((168, 4, 2))),
+                             ('calibration', np.full((40, 4, 2), np.nan)),
+                             ('test', np.ones((83, 4, 3)))]:
+                with self.subTest(split=key):
+                    arrays = dict(reference=np.ones((169, 4, 2)),
+                                  calibration=np.ones((40, 4, 2)), test=np.ones((83, 4, 2)))
+                    arrays[key] = bad
+                    np.savez('bad.npz', **arrays)
+                    with self.assertRaisesRegex(ValueError, f'Invalid {key} feature array'):
+                        main('bad.npz')
+                    self.assertFalse(Path('mvtec_model.npz').exists())
 
     def test_calibration_is_independent_of_test_features(self):
         names = [f"test/good/{i}.png" for i in range(20)]
@@ -49,3 +64,4 @@ class EvaluationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
