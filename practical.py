@@ -2,6 +2,7 @@
 Install numpy scikit-learn. Scores are distances, not probabilities.
 """
 import sys
+import re
 import numpy as np
 from sklearn.metrics import confusion_matrix, classification_report, roc_auc_score
 
@@ -28,6 +29,11 @@ def main(path):
         raise ValueError('Nonfinite calibration scores')
     threshold = np.quantile(calibration, .95, method='higher')
     names = data['names']
+    if names.shape != (83,) or names.dtype.kind != 'U' or len(set(names)) != 83:
+        raise ValueError('Expected 83 distinct test image paths')
+    pattern = r'test/(good|broken_small|broken_large|contamination)/[0-9]+[.]png'
+    if any(not re.fullmatch(pattern, name) for name in names):
+        raise ValueError('Invalid glass bottle test path or defect category')
     groups = np.array([name.split('/')[1] for name in names])
     truth = groups != 'good'
     scores = score(test, ref)
